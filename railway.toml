@@ -1,0 +1,21 @@
+[build]
+builder = "DOCKERFILE"
+
+[[services]]
+name = "backend"
+source = "backend"
+dockerfilePath = "backend/Dockerfile"
+
+[services.deploy]
+startCommand = "sh -c 'npx prisma migrate deploy && node dist/index.js'"
+healthcheckPath = "/api/health"
+healthcheckTimeout = 300
+
+[[services]]
+name = "frontend"
+source = "frontend"
+dockerfilePath = "frontend/Dockerfile"
+
+[services.deploy]
+startCommand = "npm start"
+healthcheckPath = "/"

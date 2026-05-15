@@ -43,6 +43,7 @@ export async function getApplication(req: Request, res: Response): Promise<void>
       job: { include: { requisition: true } },
       interviews: { include: { feedbacks: true, interviewers: true } },
       offer: true,
+      assessment: { select: { score: true, passed: true, status: true } },
     },
   });
   if (!application) {
@@ -63,7 +64,7 @@ export async function createApplication(req: AuthRequest, res: Response): Promis
 
   // CANDIDATE role: auto-resolve their candidate record from auth email
   if (req.user?.role === 'CANDIDATE') {
-    const candidate = await prisma.candidate.findUnique({ where: { email: req.user.email } });
+    const candidate = await prisma.candidate.findFirst({ where: { email: req.user.email, tenantId: req.user.tenantId } });
     if (!candidate) {
       res.status(404).json({ error: 'Candidate profile not found. Please complete your profile first.' });
       return;
@@ -86,7 +87,7 @@ export async function createApplication(req: AuthRequest, res: Response): Promis
   }
 
   const application = await prisma.application.create({
-    data: { candidateId, jobId: parsed.data.jobId, coverLetter: parsed.data.coverLetter },
+    data: { candidateId, jobId: parsed.data.jobId, coverLetter: parsed.data.coverLetter, tenantId: req.user!.tenantId },
   });
 
   // Auto-assign assessment if the job has a published template
@@ -108,7 +109,7 @@ export async function createApplication(req: AuthRequest, res: Response): Promis
   if (process.env.ANTHROPIC_API_KEY) {
     try {
       const [candidateProfile, jobDetails] = await Promise.all([
-        prisma.candidate.findUnique({ where: { email: req.user!.email } }),
+        prisma.candidate.findFirst({ where: { email: req.user!.email, tenantId: req.user!.tenantId } }),
         prisma.job.findUnique({
           where: { id: parsed.data.jobId },
           include: { requisition: true },

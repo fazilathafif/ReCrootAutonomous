@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../app';
-import { authenticate } from '../middleware/auth.middleware';
+import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { authorize } from '../middleware/rbac.middleware';
 import { asyncHandler } from '../middleware/asyncHandler';
 
@@ -29,7 +29,7 @@ async function listUsers(_req: Request, res: Response): Promise<void> {
   res.json({ users });
 }
 
-async function createUser(req: Request, res: Response): Promise<void> {
+async function createUser(req: AuthRequest, res: Response): Promise<void> {
   const { firstName, lastName, email, role, password, departmentId } = req.body;
 
   if (!firstName?.trim() || !lastName?.trim() || !email?.trim() || !role || !password?.trim()) {
@@ -37,7 +37,7 @@ async function createUser(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const existing = await prisma.user.findUnique({ where: { email } });
+  const existing = await prisma.user.findFirst({ where: { email, tenantId: req.user!.tenantId } });
   if (existing) {
     res.status(409).json({ error: 'A user with this email already exists.' });
     return;
@@ -51,6 +51,7 @@ async function createUser(req: Request, res: Response): Promise<void> {
       email: email.trim().toLowerCase(),
       role,
       password: hashed,
+      tenantId: req.user!.tenantId,
       ...(departmentId ? { departmentId } : {}),
     },
     select: {
@@ -101,14 +102,14 @@ async function listUnprovisionedCandidates(_req: Request, res: Response): Promis
   res.json({ candidates: unprovisioned });
 }
 
-async function provisionCandidate(req: Request, res: Response): Promise<void> {
+async function provisionCandidate(req: AuthRequest, res: Response): Promise<void> {
   const { candidateId } = req.body as { candidateId?: string };
   if (!candidateId) { res.status(400).json({ error: 'candidateId is required' }); return; }
 
   const candidate = await prisma.candidate.findUnique({ where: { id: candidateId } });
   if (!candidate) { res.status(404).json({ error: 'Candidate not found' }); return; }
 
-  const existing = await prisma.user.findUnique({ where: { email: candidate.email } });
+  const existing = await prisma.user.findFirst({ where: { email: candidate.email, tenantId: req.user!.tenantId } });
   if (existing) { res.status(409).json({ error: 'A login already exists for this email' }); return; }
 
   const plaintext = generatePassword();
@@ -121,6 +122,7 @@ async function provisionCandidate(req: Request, res: Response): Promise<void> {
       email: candidate.email,
       role: 'CANDIDATE',
       password: hashed,
+      tenantId: req.user!.tenantId,
     },
     select: { id: true, email: true, firstName: true, lastName: true, role: true, createdAt: true },
   });

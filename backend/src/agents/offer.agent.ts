@@ -31,6 +31,7 @@ export class OfferAgent extends BaseAgent {
     const task = await prisma.agentTask.create({
       data: {
         createdById: run.createdById,
+        tenantId: application.tenantId,
         intent: `Offer for ${application.candidate.firstName} ${application.candidate.lastName}`,
         status: 'RUNNING',
         taskType: 'OFFER',
@@ -97,6 +98,7 @@ Market benchmark: min=${benchmark?.min ?? 'unknown'}, median=${benchmark?.median
         create: {
           applicationId,
           createdById: run.createdById,
+          tenantId: application.tenantId,
           baseSalary: draft.recommendedBaseSalary ?? 0,
           bonus: draft.recommendedBonus ?? null,
           equity: draft.recommendedEquity ?? null,
@@ -192,9 +194,11 @@ Market benchmark: min=${benchmark?.min ?? 'unknown'}, median=${benchmark?.median
         data: { status: 'SENT' },
       });
 
-      // Generate offer letter .docx and email it to the candidate
+      // Prefer HR admin's edited/regenerated letter over the original AI draft
+      const approvedGate = await prisma.humanGate.findUnique({ where: { id: gate.id } });
+      const gateMods = (approvedGate?.humanModifications ?? {}) as { offerLetter?: { subject?: string; body?: string } };
       const companyName = process.env.COMPANY_NAME ?? 'Recroot AI';
-      const offerLetter = draft.offerLetter as { subject?: string; body?: string } | undefined;
+      const offerLetter = gateMods.offerLetter ?? (draft.offerLetter as { subject?: string; body?: string } | undefined);
       try {
         const docxBuf = await generateOfferDocx({
           candidateName:   `${c.firstName} ${c.lastName}`,
@@ -270,6 +274,7 @@ Market benchmark: min=${benchmark?.min ?? 'unknown'}, median=${benchmark?.median
     const task = await prisma.agentTask.create({
       data: {
         createdById: run.createdById,
+        tenantId: application.tenantId,
         intent: `Negotiate offer for ${application.candidate.firstName} ${application.candidate.lastName}`,
         status: 'RUNNING',
         taskType: 'OFFER_NEGOTIATION',

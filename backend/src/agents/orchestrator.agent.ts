@@ -14,6 +14,7 @@ import {
   OrchestrationFailedPayload,
   ComplianceFlagRaisedPayload,
   ComplianceFlagResolvedPayload,
+  MoreCandidatesRequestedPayload,
 } from '../events/event.types';
 import { OrchestrationRunStatus } from '@prisma/client';
 
@@ -40,7 +41,8 @@ type EventName =
   | 'ONBOARDING_COMPLETE'
   | 'ORCHESTRATION_FAILED'
   | 'COMPLIANCE_FLAG_RAISED'
-  | 'COMPLIANCE_FLAG_RESOLVED';
+  | 'COMPLIANCE_FLAG_RESOLVED'
+  | 'MORE_CANDIDATES_REQUESTED';
 
 export class OrchestratorAgent {
   async handleEvent(event: EventName, payload: { orchestrationRunId: string; _agentEventId?: string }): Promise<void> {
@@ -127,8 +129,47 @@ export class OrchestratorAgent {
       }
 
       case 'OFFER_DECLINED':
-      case 'OFFER_EXPIRED':
+      case 'OFFER_EXPIRED': {
+        // Pause the run so the HR Admin can pick the next candidate from the reserve pool
+        const run = await prisma.orchestrationRun.findUnique({ where: { id: runId } });
+        if (run && !['COMPLETED', 'FAILED', 'PAUSED'].includes(run.status)) {
+          await prisma.orchestrationRun.update({
+            where: { id: runId },
+            data: {
+              status: 'PAUSED',
+              pausedReason: 'OFFER_DECLINED',
+              metadata: {
+                ...(run.metadata as object ?? {}),
+                phaseBeforePause: run.status,
+                awaitingNextCandidate: true,
+              },
+            },
+          });
+          socketService.broadcastPhaseChanged(runId, run.status, 'PAUSED');
+          socketService.broadcastToRun(runId, 'agent:alert', {
+            type: 'OFFER_DECLINED_PICK_NEXT',
+            message: 'The offer was declined. Select the next candidate from the reserve pool or request additional sourcing.',
+            timestamp: new Date().toISOString(),
+          });
+        }
         break;
+      }
+
+      case 'MORE_CANDIDATES_REQUESTED': {
+        await this.transitionPhase(runId, 'SOURCING_PHASE');
+        const reqEvent = await prisma.agentEvent.findFirst({
+          where: { orchestrationRunId: runId, eventType: 'REQUISITION_PUBLISHED' },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (reqEvent) {
+          const SourcingAgent = await getSourcingAgent();
+          void new SourcingAgent().run(reqEvent.payload as never)
+            .catch((e: unknown) => console.error('[Orchestrator] SourcingAgent (more candidates) failed:', e));
+        } else {
+          console.warn('[Orchestrator] MORE_CANDIDATES_REQUESTED: no REQUISITION_PUBLISHED event found for run', runId);
+        }
+        break;
+      }
 
       case 'ONBOARDING_COMPLETE': {
         const p = payload as unknown as OnboardingCompletePayload;
@@ -269,6 +310,23 @@ export class OrchestratorAgent {
   private async completeRun(runId: string, p: OnboardingCompletePayload): Promise<void> {
     const run = await prisma.orchestrationRun.findUnique({ where: { id: runId } });
     if (!run) return;
+
+    // Reject any shortlisted candidates who were never advanced (still in SCREENING/APPLIED)
+    // so the pipeline is clean and the run status is accurate.
+    const hiringGate = await prisma.humanGate.findFirst({
+      where: { orchestrationRunId: runId, gateType: 'HIRING_DECISION' },
+      orderBy: { openedAt: 'desc' },
+    });
+    if (hiringGate) {
+      const shortlistData = hiringGate.prePopulatedData as { rankedShortlist?: Array<{ applicationId: string }> };
+      const allIds = (shortlistData.rankedShortlist ?? []).map((r) => r.applicationId).filter(Boolean);
+      if (allIds.length > 0) {
+        await prisma.application.updateMany({
+          where: { id: { in: allIds }, status: { in: ['APPLIED', 'SCREENING'] } },
+          data: { status: 'REJECTED' },
+        });
+      }
+    }
 
     await prisma.orchestrationRun.update({
       where: { id: runId },

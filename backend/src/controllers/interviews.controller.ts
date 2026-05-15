@@ -60,17 +60,20 @@ export async function listInterviews(req: AuthRequest, res: Response): Promise<v
   res.json({ interviews });
 }
 
-export async function createInterview(req: Request, res: Response): Promise<void> {
+export async function createInterview(req: AuthRequest, res: Response): Promise<void> {
   const parsed = CreateInterviewSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
     return;
   }
   const { interviewerIds, ...data } = parsed.data;
+  const application = await prisma.application.findUnique({ where: { id: data.applicationId }, select: { tenantId: true } });
+  if (!application) { res.status(404).json({ error: 'Application not found' }); return; }
   const interview = await prisma.interview.create({
     data: {
       ...data,
       scheduledAt: new Date(data.scheduledAt),
+      tenantId: application.tenantId,
       interviewers: { connect: interviewerIds.map((id) => ({ id })) },
     },
   });
@@ -105,6 +108,12 @@ export async function submitFeedback(req: AuthRequest, res: Response): Promise<v
     select: { id: true, applicationId: true },
   });
   if (interview) {
+    // Mark interview COMPLETED so InterviewAgent polling exits and feedback page shows it
+    await prisma.interview.update({
+      where: { id: req.params.id },
+      data: { status: 'COMPLETED' },
+    });
+
     const agentTask = await prisma.agentTask.findFirst({
       where: { applicationId: interview.applicationId, agentType: 'INTERVIEW', orchestrationRunId: { not: null } },
       select: { orchestrationRunId: true },

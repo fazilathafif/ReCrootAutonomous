@@ -11,12 +11,16 @@ export class ScreeningAgent extends BaseAgent {
   async run(payload: ApplicationsCreatedPayload & { _agentEventId?: string }): Promise<void> {
     const { orchestrationRunId, jobId, applicationIds, salaryBenchmark } = payload;
 
-    const run = await prisma.orchestrationRun.findUnique({ where: { id: orchestrationRunId } });
+    const run = await prisma.orchestrationRun.findUnique({
+      where: { id: orchestrationRunId },
+      include: { createdBy: { select: { tenantId: true } } },
+    });
     if (!run) return;
 
     const task = await prisma.agentTask.create({
       data: {
         createdById: run.createdById,
+        tenantId: run.createdBy.tenantId,
         intent: `Screen ${applicationIds.length} candidates for job ${jobId}`,
         status: 'RUNNING',
         taskType: 'SCREENING',

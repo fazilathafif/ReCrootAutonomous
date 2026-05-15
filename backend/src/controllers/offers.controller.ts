@@ -37,6 +37,7 @@ export async function createOffer(req: AuthRequest, res: Response): Promise<void
       ...(startDate ? { startDate: new Date(startDate) } : {}),
       ...(expiresAt ? { expiresAt: new Date(expiresAt) } : {}),
       createdById: req.user!.sub,
+      tenantId: req.user!.tenantId,
     },
   });
   res.status(201).json({ offer });

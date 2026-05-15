@@ -23,6 +23,7 @@ export interface ExternalSourceQuery {
   requiredSkills: string[];
   location?: string;
   maxResults?: number;
+  tenantId: string;
 }
 
 export interface ExternalCandidate {
@@ -123,7 +124,7 @@ export class MockExternalSource implements ExternalSourceAdapter {
     let skipped = 0;
 
     for (const c of relevant) {
-      const existing = await prisma.candidate.findUnique({ where: { email: c.email } });
+      const existing = await prisma.candidate.findFirst({ where: { email: c.email, tenantId: query.tenantId } });
       if (existing) {
         skipped++;
         continue;
@@ -142,6 +143,7 @@ export class MockExternalSource implements ExternalSourceAdapter {
           expectedSalary: c.expectedSalary ?? null,
           linkedinUrl:    c.linkedinUrl ?? null,
           source:         c.source,
+          tenantId:       query.tenantId,
         },
       });
       upserted++;

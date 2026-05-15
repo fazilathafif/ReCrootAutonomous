@@ -123,8 +123,8 @@ export default function InterviewerInterviewsPage() {
                         <Video size={12} /> Join
                       </a>
                     )}
-                    {iv.status === 'COMPLETED' && !hasFeedback && (
-                      <Link href={`/interviewer/interviews/${iv.id}`}
+                    {(iv.status === 'COMPLETED' || iv.status === 'SCHEDULED') && !hasFeedback && (
+                      <Link href={`/interviewer/feedback`}
                         className="px-3 py-1.5 text-xs font-medium bg-amber-500 hover:bg-amber-600 text-white rounded-lg transition-colors flex items-center gap-1">
                         <FileText size={12} /> Submit Feedback
                       </Link>

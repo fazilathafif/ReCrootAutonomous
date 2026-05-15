@@ -11,10 +11,17 @@ export class RequisitionAgent extends BaseAgent {
   async run(payload: OrchestrationStartedPayload & { _agentEventId?: string }): Promise<void> {
     const { orchestrationRunId, intent, createdById } = payload;
 
+    const run = await prisma.orchestrationRun.findUnique({
+      where: { id: orchestrationRunId },
+      include: { createdBy: { select: { tenantId: true } } },
+    });
+    if (!run) return;
+
     // Create the AgentTask record for this run
     const task = await prisma.agentTask.create({
       data: {
         createdById,
+        tenantId: run.createdBy.tenantId,
         intent,
         status: 'RUNNING',
         taskType: 'REQUISITION',
@@ -141,9 +148,8 @@ Original intent: ${intent}`,
           slug,
           status: 'PUBLISHED',
           postedAt: new Date(),
-          requisitionId: (
-            await prisma.orchestrationRun.findUnique({ where: { id: orchestrationRunId } })
-          )?.requisitionId ?? null,
+          tenantId: run.createdBy.tenantId,
+          requisitionId: run.requisitionId ?? null,
         },
       });
 

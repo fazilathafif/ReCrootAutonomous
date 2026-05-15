@@ -239,7 +239,7 @@ export default function OrchestrationPage() {
                     <div className="min-w-0">
                       <p className="font-medium text-sm truncate">{run.intent}</p>
                       <p className="text-xs text-slate-400 mt-0.5">
-                        by {run.createdBy.firstName} {run.createdBy.lastName} · {new Date(run.createdAt).toLocaleDateString()}
+                        by {run.createdBy?.firstName} {run.createdBy?.lastName} · {new Date(run.createdAt).toLocaleDateString()}
                       </p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -251,9 +251,9 @@ export default function OrchestrationPage() {
                   </div>
 
                   {/* Pending gates — who has it and how long */}
-                  {run.humanGates.length > 0 && (
+                  {(run.humanGates ?? []).length > 0 && (
                     <div className="mt-2 space-y-1">
-                      {run.humanGates.map((g) => (
+                      {(run.humanGates ?? []).map((g) => (
                         <div key={g.id} className="flex items-center gap-2 text-xs bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-lg px-2.5 py-1.5">
                           <Clock size={11} className="text-amber-500 animate-pulse shrink-0" />
                           <span className="font-medium text-amber-800 dark:text-amber-300">
@@ -273,8 +273,8 @@ export default function OrchestrationPage() {
                   )}
 
                   <div className="mt-2 flex items-center gap-3 text-xs text-slate-400">
-                    <span>{run._count.agentTasks} tasks</span>
-                    <span>{run._count.events} events</span>
+                    <span>{run._count?.agentTasks ?? 0} tasks</span>
+                    <span>{run._count?.events ?? 0} events</span>
                   </div>
                 </Link>
               );

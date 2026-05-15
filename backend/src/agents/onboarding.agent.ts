@@ -28,6 +28,7 @@ export class OnboardingAgent extends BaseAgent {
     const task = await prisma.agentTask.create({
       data: {
         createdById: run.createdById,
+        tenantId: application.tenantId,
         intent: `Onboard ${application.candidate.firstName} ${application.candidate.lastName}`,
         status: 'RUNNING',
         taskType: 'ONBOARDING',
@@ -93,7 +94,7 @@ Skills: ${c.skills.join(', ')}`,
       await this.emitStep(orchestrationRunId, provisionStep.id, 'RUNNING');
 
       let userId: string;
-      const existing = await prisma.user.findUnique({ where: { email: c.email } });
+      const existing = await prisma.user.findFirst({ where: { email: c.email, tenantId: application.tenantId } });
 
       if (existing) {
         userId = existing.id;
@@ -107,6 +108,7 @@ Skills: ${c.skills.join(', ')}`,
             email: c.email,
             role: 'CANDIDATE',
             password: hashed,
+            tenantId: application.tenantId,
           },
         });
         userId = user.id;

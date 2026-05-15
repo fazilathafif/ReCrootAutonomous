@@ -166,6 +166,7 @@ enum AuditAction {
   DOMAIN_EVENT_PUBLISHED
   HR_APPLICATION_STAGE_OVERRIDE
   HR_INTERVIEW_SCHEDULE_OVERRIDE
+  MORE_CANDIDATES_REQUESTED
 }
 
 // ─── Autonomous Orchestration Enums ──────────────────────────────────────────
@@ -208,12 +209,26 @@ enum DomainEventType {
   ORCHESTRATION_COMPLETED
   ORCHESTRATION_FAILED
   ORCHESTRATION_PAUSED
+  MORE_CANDIDATES_REQUESTED
 }
 
 enum HumanGateType {
   HIRING_DECISION
   OFFER_SIGNOFF
   COMPLIANCE_FLAG
+}
+
+enum TenantPlan {
+  FREE
+  STARTER
+  PROFESSIONAL
+  ENTERPRISE
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  CANCELLED
 }
 
 enum HumanGateStatus {
@@ -244,6 +259,8 @@ model Department {
   id           String        @id @default(cuid())
   name         String
   headId       String?
+  tenantId     String
+  tenant       Tenant        @relation(fields: [tenantId], references: [id])
   users        User[]
   requisitions Requisition[]
   createdAt    DateTime      @default(now())
@@ -252,18 +269,20 @@ model Department {
 
 model User {
   id           String    @id @default(cuid())
-  email        String    @unique
+  email        String
   password     String
   firstName    String
   lastName     String
   role         UserRole
   avatarUrl    String?
   departmentId String?
+  tenantId     String
   skills       String[]
   currentRole  String?
   yearsAtCompany Float?
   openToMove   Boolean   @default(false)
 
+  tenant               Tenant              @relation(fields: [tenantId], references: [id])
   department           Department?         @relation(fields: [departmentId], references: [id])
   requisitionsCreated  Requisition[]       @relation("CreatedBy")
   requisitionsApproved Requisition[]       @relation("ApprovedBy")
@@ -281,6 +300,8 @@ model User {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, email])
 }
 
 model Requisition {
@@ -289,6 +310,7 @@ model Requisition {
   departmentId String
   createdById  String
   approvedById String?
+  tenantId     String
   status       RequisitionStatus @default(DRAFT)
   type         JobType           @default(FULL_TIME)
   location     String?
@@ -302,6 +324,7 @@ model Requisition {
   deadline     DateTime?
   priority     Priority          @default(MEDIUM)
 
+  tenant     Tenant     @relation(fields: [tenantId], references: [id])
   department Department @relation(fields: [departmentId], references: [id])
   createdBy  User       @relation("CreatedBy", fields: [createdById], references: [id])
   approvedBy User?      @relation("ApprovedBy", fields: [approvedById], references: [id])
@@ -316,23 +339,27 @@ model Job {
   id            String    @id @default(cuid())
   requisitionId String?
   title         String
-  slug          String    @unique
+  slug          String
+  tenantId      String
   status        JobStatus @default(DRAFT)
   postedAt      DateTime?
   closedAt      DateTime?
   externalUrls  Json?
 
+  tenant       Tenant             @relation(fields: [tenantId], references: [id])
   requisition  Requisition?       @relation(fields: [requisitionId], references: [id])
   applications Application[]
   assessment   AssessmentTemplate?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, slug])
 }
 
 model Candidate {
   id             String          @id @default(cuid())
-  email          String          @unique
+  email          String
   firstName      String
   lastName       String
   phone          String?
@@ -346,8 +373,10 @@ model Candidate {
   currentCompany String?
   expectedSalary Float?
   aiScore        Float?
+  tenantId       String
   source         CandidateSource @default(DIRECT)
 
+  tenant       Tenant             @relation(fields: [tenantId], references: [id])
   talentPools  TalentPoolMember[]
   applications Application[]
   notes        CandidateNote[]
@@ -355,12 +384,15 @@ model Candidate {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, email])
 }
 
 model Application {
   id          String            @id @default(cuid())
   candidateId String
   jobId       String
+  tenantId    String
   status      ApplicationStatus @default(APPLIED)
   stage       PipelineStage     @default(APPLIED)
   aiScore          Float?
@@ -377,6 +409,7 @@ model Application {
   successFactors        Json?
   successCheckedAt      DateTime?
 
+  tenant       Tenant       @relation(fields: [tenantId], references: [id])
   candidate    Candidate    @relation(fields: [candidateId], references: [id])
   job          Job          @relation(fields: [jobId], references: [id])
   interviews   Interview[]
@@ -401,6 +434,7 @@ model Interview {
   duration      Int
   location      String?
   meetingUrl    String?
+  tenantId      String
   status        InterviewStatus @default(SCHEDULED)
 
   rescheduleReason      String?
@@ -411,6 +445,7 @@ model Interview {
   declineReason         String?
   briefingData          Json?
 
+  tenant       Tenant              @relation(fields: [tenantId], references: [id])
   application Application         @relation(fields: [applicationId], references: [id])
   interviewers User[]              @relation("Interviewer")
   feedbacks    InterviewFeedback[]
@@ -440,6 +475,7 @@ model Offer {
   id            String      @id @default(cuid())
   applicationId String      @unique
   createdById   String
+  tenantId      String
   baseSalary    Float
   bonus         Float?
   equity        Float?
@@ -452,6 +488,7 @@ model Offer {
   candidateSignature String?
   signedAt      DateTime?
 
+  tenant      Tenant      @relation(fields: [tenantId], references: [id])
   application Application @relation(fields: [applicationId], references: [id])
   createdBy   User        @relation(fields: [createdById], references: [id])
 
@@ -633,6 +670,7 @@ model AgentTask {
   status        AgentTaskStatus @default(RUNNING)
   taskType      String          @default("HIRE")
   applicationId String?
+  tenantId      String
   // ── Autonomous Orchestration fields ────────────────────────────────────────
   agentType          AgentType?
   orchestrationRunId String?
@@ -643,6 +681,7 @@ model AgentTask {
   lastErrorMessage   String?
 
   steps         AgentStep[]
+  tenant        Tenant          @relation(fields: [tenantId], references: [id])
   createdBy     User            @relation("AgentTasksCreated", fields: [createdById], references: [id])
   application   Application?    @relation(fields: [applicationId], references: [id])
   orchestrationRun OrchestrationRun? @relation(fields: [orchestrationRunId], references: [id])
@@ -692,6 +731,7 @@ model AuditLog {
   action          AuditAction
   entityType      String
   entityId        String
+  tenantId        String?
   performedById   String?
   performedByRole String?
   aiModel         String?
@@ -699,6 +739,8 @@ model AuditLog {
   inputSnapshot   Json?
   outputSnapshot  Json?
   timestamp       DateTime    @default(now())
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
 }
 
 // ─── Market Intelligence ──────────────────────────────────────────────────────
@@ -856,4 +898,42 @@ model SystemSettings {
   key       String   @id
   value     Json
   updatedAt DateTime @updatedAt
+}
+
+// ─── Multi-Tenancy ────────────────────────────────────────────────────────────
+
+model Tenant {
+  id            String       @id @default(cuid())
+  name          String
+  slug          String       @unique
+  plan          TenantPlan   @default(FREE)
+  status        TenantStatus @default(ACTIVE)
+  billingEmail  String?
+  logoUrl       String?
+  maxUsers      Int          @default(10)
+  maxActiveJobs Int          @default(5)
+  aiEnabled     Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  settings     TenantSetting[]
+  users        User[]
+  candidates   Candidate[]
+  jobs         Job[]
+  departments  Department[]
+  requisitions Requisition[]
+  applications Application[]
+  interviews   Interview[]
+  offers       Offer[]
+  agentTasks   AgentTask[]
+  auditLogs    AuditLog[]
+}
+
+model TenantSetting {
+  tenantId String
+  key      String
+  value    String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, key])
 }

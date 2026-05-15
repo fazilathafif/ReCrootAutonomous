@@ -37,6 +37,12 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-supersecretrefreshjwtkey}
       NODE_ENV: ${NODE_ENV:-development}
       PORT: 4000
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET_NAME: ${R2_BUCKET_NAME:-recrootfiles}
+      R2_PUBLIC_URL: ${R2_PUBLIC_URL:-}
     ports:
       - '4000:4000'
     volumes:

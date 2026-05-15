@@ -42,7 +42,8 @@ api.interceptors.response.use(
 export default api;
 
 export const authApi = {
-  login: (email: string, password: string) => api.post('/auth/login', { email, password }),
+  login: (email: string, password: string, tenantSlug?: string) =>
+    api.post('/auth/login', { email, password, ...(tenantSlug ? { tenantSlug } : {}) }),
   register: (data: object) => api.post('/auth/register', data),
   me: () => api.get('/auth/me'),
 };
@@ -235,6 +236,14 @@ export const orchestrationApi = {
     api.get(`/orchestration/runs/${runId}/gates`),
   advanceApplicationStage: (runId: string, applicationId: string, data: { targetStage: string; targetStatus: string; comment: string }) =>
     api.post(`/orchestration/runs/${runId}/applications/${applicationId}/advance-stage`, data),
+  sourceMore: (runId: string, data?: { reason?: string }) =>
+    api.post(`/orchestration/runs/${runId}/source-more`, data ?? {}),
+  recoverInterviews: (runId: string) =>
+    api.post(`/orchestration/runs/${runId}/recover-interviews`),
+  regenerateOfferLetter: (runId: string, gateId: string) =>
+    api.post(`/orchestration/runs/${runId}/gates/${gateId}/regenerate-letter`),
+  updateOfferLetter: (runId: string, gateId: string, data: { subject: string; body: string }) =>
+    api.patch(`/orchestration/runs/${runId}/gates/${gateId}/offer-letter`, data),
 };
 
 export const settingsApi = {

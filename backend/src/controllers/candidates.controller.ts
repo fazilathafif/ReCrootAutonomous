@@ -1,9 +1,9 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
-import fs from 'fs';
 import path from 'path';
 import { prisma } from '../app';
 import { AuthRequest } from '../middleware/auth.middleware';
+import { uploadFile } from '../services/storage.service';
 import Anthropic from '@anthropic-ai/sdk';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const pdfParse = require('pdf-parse') as (buf: Buffer) => Promise<{ text: string }>;
@@ -57,8 +57,8 @@ export async function getCandidate(req: Request, res: Response): Promise<void> {
 }
 
 export async function getMyProfile(req: AuthRequest, res: Response): Promise<void> {
-  const candidate = await prisma.candidate.findUnique({
-    where: { email: req.user!.email },
+  const candidate = await prisma.candidate.findFirst({
+    where: { email: req.user!.email, tenantId: req.user!.tenantId },
   });
   if (!candidate) {
     res.status(404).json({ error: 'Candidate profile not found' });
@@ -67,13 +67,13 @@ export async function getMyProfile(req: AuthRequest, res: Response): Promise<voi
   res.json({ candidate });
 }
 
-export async function createCandidate(req: Request, res: Response): Promise<void> {
+export async function createCandidate(req: AuthRequest, res: Response): Promise<void> {
   const parsed = CreateCandidateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
     return;
   }
-  const candidate = await prisma.candidate.create({ data: parsed.data });
+  const candidate = await prisma.candidate.create({ data: { ...parsed.data, tenantId: req.user!.tenantId } });
   res.status(201).json({ candidate });
 }
 
@@ -86,10 +86,9 @@ export async function updateCandidate(req: Request, res: Response): Promise<void
 }
 
 export async function updateMyProfile(req: AuthRequest, res: Response): Promise<void> {
-  const candidate = await prisma.candidate.update({
-    where: { email: req.user!.email },
-    data: req.body,
-  });
+  const existing = await prisma.candidate.findFirst({ where: { email: req.user!.email, tenantId: req.user!.tenantId } });
+  if (!existing) { res.status(404).json({ error: 'Candidate profile not found' }); return; }
+  const candidate = await prisma.candidate.update({ where: { id: existing.id }, data: req.body });
   res.json({ candidate });
 }
 
@@ -180,20 +179,22 @@ Return ONLY the JSON object, no markdown, no explanation.`,
   if (extracted.linkedinUrl) updateData.linkedinUrl = extracted.linkedinUrl;
   if (extracted.portfolioUrl) updateData.portfolioUrl = extracted.portfolioUrl;
 
-  // Save the resume file to disk and record its URL
-  try {
-    const uploadDir = path.join(process.cwd(), 'uploads', 'resumes');
-    fs.mkdirSync(uploadDir, { recursive: true });
-    const ext = path.extname(req.file.originalname) || '.pdf';
-    const filename = `${req.user!.sub}-${Date.now()}${ext}`;
-    fs.writeFileSync(path.join(uploadDir, filename), req.file.buffer);
-    updateData.resumeUrl = `/uploads/resumes/${filename}`;
-  } catch {
-    // Non-fatal: file storage failure doesn't block AI extraction
+  const candidateRecord = await prisma.candidate.findFirst({ where: { email: req.user!.email, tenantId: req.user!.tenantId } });
+  if (!candidateRecord) { res.status(404).json({ error: 'Candidate profile not found' }); return; }
+
+  // Upload resume to R2 (if configured) and record URL
+  if (req.file && process.env.R2_ENDPOINT) {
+    try {
+      const ext = path.extname(req.file.originalname) || '.pdf';
+      const key = `resumes/${candidateRecord.id}-${Date.now()}${ext}`;
+      updateData.resumeUrl = await uploadFile(req.file.buffer, key, req.file.mimetype);
+    } catch {
+      // Non-fatal: R2 upload failure doesn't block AI extraction
+    }
   }
 
   const candidate = await prisma.candidate.update({
-    where: { email: req.user!.email },
+    where: { id: candidateRecord.id },
     data: updateData,
   });
 
@@ -203,8 +204,8 @@ Return ONLY the JSON object, no markdown, no explanation.`,
 // ── Candidate: AI learning path suggestions ───────────────────────────────────
 
 export async function getLearningPath(req: AuthRequest, res: Response): Promise<void> {
-  const candidate = await prisma.candidate.findUnique({
-    where: { email: req.user!.email },
+  const candidate = await prisma.candidate.findFirst({
+    where: { email: req.user!.email, tenantId: req.user!.tenantId },
     include: { applications: { include: { job: { select: { title: true } } }, take: 5, orderBy: { createdAt: 'desc' } } },
   });
 
@@ -257,8 +258,8 @@ Respond ONLY with valid JSON:
 // ── Candidate: AI resume/bio enhancement ─────────────────────────────────────
 
 export async function enhanceResume(req: AuthRequest, res: Response): Promise<void> {
-  const candidate = await prisma.candidate.findUnique({
-    where: { email: req.user!.email },
+  const candidate = await prisma.candidate.findFirst({
+    where: { email: req.user!.email, tenantId: req.user!.tenantId },
     select: { firstName: true, lastName: true, currentTitle: true, currentCompany: true, yearsOfExp: true, skills: true, location: true },
   });
 
@@ -307,8 +308,8 @@ Respond with ONLY the summary text, no quotes, no labels.`;
 // ── Candidate: AI job recommendations ─────────────────────────────────────────
 
 export async function getRecommendations(req: AuthRequest, res: Response): Promise<void> {
-  const candidate = await prisma.candidate.findUnique({
-    where: { email: req.user!.email },
+  const candidate = await prisma.candidate.findFirst({
+    where: { email: req.user!.email, tenantId: req.user!.tenantId },
     select: { firstName: true, currentTitle: true, currentCompany: true, skills: true, yearsOfExp: true },
   });
 

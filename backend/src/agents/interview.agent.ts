@@ -91,6 +91,7 @@ export class InterviewAgent extends BaseAgent {
     const task = await prisma.agentTask.create({
       data: {
         createdById,
+        tenantId: application.tenantId,
         intent: `Interview process for ${c.firstName} ${c.lastName} (${stages.length} stage${stages.length > 1 ? 's' : ''})`,
         status: 'RUNNING',
         taskType: 'INTERVIEW',
@@ -172,6 +173,7 @@ Interview type: ${stage.type}`,
         const interview = await prisma.interview.create({
           data: {
             applicationId,
+            tenantId: application.tenantId,
             type: toInterviewType(stage.type),
             scheduledAt,
             duration: stage.duration,
@@ -250,6 +252,11 @@ Interview type: ${stage.type}`,
 
           if (updated?.status === 'COMPLETED' && (updated.feedbacks?.length ?? 0) > 0) {
             feedbacksReady = true;
+            break;
+          }
+
+          // Exit early if the interview was declined or reschedule was never actioned
+          if (updated?.status === 'DECLINED' || updated?.status === 'RESCHEDULE_REQUESTED') {
             break;
           }
         }

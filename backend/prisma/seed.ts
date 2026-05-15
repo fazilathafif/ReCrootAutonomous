@@ -6,40 +6,55 @@ const prisma = new PrismaClient();
 async function main() {
   console.log('🌱 Seeding database...');
 
+  // Tenant
+  const tenant = await prisma.tenant.upsert({
+    where: { slug: 'tenant-default' },
+    update: {},
+    create: {
+      name: 'ReCroot Demo',
+      slug: 'tenant-default',
+      plan: 'PROFESSIONAL',
+      status: 'ACTIVE',
+      billingEmail: 'admin@recrootdemo.com',
+      aiEnabled: true,
+    },
+  });
+  const T = tenant.id;
+
   // Departments
   const [engineering, product, design, sales] = await Promise.all([
-    prisma.department.upsert({ where: { id: 'dept_eng' }, update: {}, create: { id: 'dept_eng', name: 'Engineering' } }),
-    prisma.department.upsert({ where: { id: 'dept_prod' }, update: {}, create: { id: 'dept_prod', name: 'Product' } }),
-    prisma.department.upsert({ where: { id: 'dept_des' }, update: {}, create: { id: 'dept_des', name: 'Design' } }),
-    prisma.department.upsert({ where: { id: 'dept_sales' }, update: {}, create: { id: 'dept_sales', name: 'Sales' } }),
+    prisma.department.upsert({ where: { id: 'dept_eng' }, update: {}, create: { id: 'dept_eng', name: 'Engineering', tenantId: T } }),
+    prisma.department.upsert({ where: { id: 'dept_prod' }, update: {}, create: { id: 'dept_prod', name: 'Product', tenantId: T } }),
+    prisma.department.upsert({ where: { id: 'dept_des' }, update: {}, create: { id: 'dept_des', name: 'Design', tenantId: T } }),
+    prisma.department.upsert({ where: { id: 'dept_sales' }, update: {}, create: { id: 'dept_sales', name: 'Sales', tenantId: T } }),
   ]);
 
   // Users
   const password = await bcrypt.hash('Password123!', 12);
   const users = await Promise.all([
     prisma.user.upsert({
-      where: { email: 'recruiter@rms.dev' }, update: {},
-      create: { email: 'recruiter@rms.dev', password, firstName: 'Sarah', lastName: 'Chen', role: UserRole.RECRUITER, departmentId: engineering.id },
+      where: { tenantId_email: { tenantId: T, email: 'recruiter@rms.dev' } }, update: {},
+      create: { email: 'recruiter@rms.dev', password, firstName: 'Sarah', lastName: 'Chen', role: UserRole.RECRUITER, departmentId: engineering.id, tenantId: T },
     }),
     prisma.user.upsert({
-      where: { email: 'manager@rms.dev' }, update: {},
-      create: { email: 'manager@rms.dev', password, firstName: 'James', lastName: 'Rivera', role: UserRole.HIRING_MANAGER, departmentId: engineering.id },
+      where: { tenantId_email: { tenantId: T, email: 'manager@rms.dev' } }, update: {},
+      create: { email: 'manager@rms.dev', password, firstName: 'James', lastName: 'Rivera', role: UserRole.HIRING_MANAGER, departmentId: engineering.id, tenantId: T },
     }),
     prisma.user.upsert({
-      where: { email: 'interviewer@rms.dev' }, update: {},
-      create: { email: 'interviewer@rms.dev', password, firstName: 'Priya', lastName: 'Sharma', role: UserRole.INTERVIEWER, departmentId: engineering.id },
+      where: { tenantId_email: { tenantId: T, email: 'interviewer@rms.dev' } }, update: {},
+      create: { email: 'interviewer@rms.dev', password, firstName: 'Priya', lastName: 'Sharma', role: UserRole.INTERVIEWER, departmentId: engineering.id, tenantId: T },
     }),
     prisma.user.upsert({
-      where: { email: 'hr@rms.dev' }, update: {},
-      create: { email: 'hr@rms.dev', password, firstName: 'Alex', lastName: 'Morgan', role: UserRole.HR_ADMIN },
+      where: { tenantId_email: { tenantId: T, email: 'hr@rms.dev' } }, update: {},
+      create: { email: 'hr@rms.dev', password, firstName: 'Alex', lastName: 'Morgan', role: UserRole.HR_ADMIN, tenantId: T },
     }),
     prisma.user.upsert({
-      where: { email: 'executive@rms.dev' }, update: {},
-      create: { email: 'executive@rms.dev', password, firstName: 'Diana', lastName: 'Walsh', role: UserRole.EXECUTIVE },
+      where: { tenantId_email: { tenantId: T, email: 'executive@rms.dev' } }, update: {},
+      create: { email: 'executive@rms.dev', password, firstName: 'Diana', lastName: 'Walsh', role: UserRole.EXECUTIVE, tenantId: T },
     }),
     prisma.user.upsert({
-      where: { email: 'candidate@rms.dev' }, update: {},
-      create: { email: 'candidate@rms.dev', password, firstName: 'Jordan', lastName: 'Lee', role: UserRole.CANDIDATE },
+      where: { tenantId_email: { tenantId: T, email: 'candidate@rms.dev' } }, update: {},
+      create: { email: 'candidate@rms.dev', password, firstName: 'Jordan', lastName: 'Lee', role: UserRole.CANDIDATE, tenantId: T },
     }),
   ]);
 
@@ -55,6 +70,7 @@ async function main() {
       description: 'Build and scale our core platform.',
       requirements: '5+ years experience, React, Node.js, PostgreSQL',
       minSalary: 120000, maxSalary: 160000,
+      tenantId: T,
     },
   });
 
@@ -72,10 +88,11 @@ async function main() {
   const seededJobs: Record<string, { id: string }> = {};
   for (const jd of jobDefs) {
     const job = await prisma.job.upsert({
-      where: { slug: jd.slug }, update: {},
+      where: { tenantId_slug: { tenantId: T, slug: jd.slug } }, update: {},
       create: {
         id: jd.id, slug: jd.slug, title: jd.title,
         status: JobStatus.PUBLISHED, postedAt: new Date(),
+        tenantId: T,
         ...(jd.requisitionId ? { requisitionId: jd.requisitionId } : {}),
       },
     });
@@ -92,7 +109,11 @@ async function main() {
   ];
 
   const candidates = await Promise.all(
-    candidateData.map((c) => prisma.candidate.upsert({ where: { email: c.email }, update: {}, create: c }))
+    candidateData.map((c) => prisma.candidate.upsert({
+      where: { tenantId_email: { tenantId: T, email: c.email } },
+      update: {},
+      create: { ...c, tenantId: T },
+    }))
   );
 
   // Applications for non-Jordan candidates
@@ -107,7 +128,8 @@ async function main() {
         create: {
           candidateId: candidate.id, jobId: job1.id,
           stage: appStages[i], status: appStatuses[i],
-          aiScore: candidate.aiScore,
+          aiScore: (candidateData[i] as { aiScore: number }).aiScore,
+          tenantId: T,
         },
       })
     )
@@ -175,15 +197,15 @@ async function main() {
 
   // Jordan Lee — demo candidate user
   const jordanCandidate = await prisma.candidate.upsert({
-    where: { email: 'candidate@rms.dev' },
+    where: { tenantId_email: { tenantId: T, email: 'candidate@rms.dev' } },
     update: {},
-    create: { email: 'candidate@rms.dev', firstName: 'Jordan', lastName: 'Lee', skills: ['React', 'TypeScript'], source: 'DIRECT' },
+    create: { email: 'candidate@rms.dev', firstName: 'Jordan', lastName: 'Lee', skills: ['React', 'TypeScript'], source: 'DIRECT', tenantId: T },
   });
 
   const jordanApp = await prisma.application.upsert({
     where: { candidateId_jobId: { candidateId: jordanCandidate.id, jobId: job1.id } },
     update: {},
-    create: { candidateId: jordanCandidate.id, jobId: job1.id, stage: 'APPLIED', status: 'APPLIED', aiScore: 75 },
+    create: { candidateId: jordanCandidate.id, jobId: job1.id, stage: 'APPLIED', status: 'APPLIED', aiScore: 75, tenantId: T },
   });
 
   await prisma.candidateAssessment.upsert({
@@ -206,6 +228,7 @@ async function main() {
       id: 'offer_jordan',
       applicationId: jordanApp.id,
       createdById: recruiter.id,
+      tenantId: T,
       baseSalary: 105000,
       bonus: 10000,
       equity: 0.05,
@@ -216,14 +239,51 @@ async function main() {
     },
   });
 
+  // ── Tenant 2: Acme Corp ────────────────────────────────────────────────────
+  const acme = await prisma.tenant.upsert({
+    where: { slug: 'acme-corp' },
+    update: {},
+    create: {
+      name: 'Acme Corp',
+      slug: 'acme-corp',
+      plan: 'STARTER',
+      status: 'ACTIVE',
+      billingEmail: 'admin@acme.dev',
+      aiEnabled: true,
+    },
+  });
+  const A = acme.id;
+
+  await Promise.all([
+    prisma.user.upsert({
+      where: { tenantId_email: { tenantId: A, email: 'recruiter@acme.dev' } }, update: {},
+      create: { email: 'recruiter@acme.dev', password, firstName: 'Marcus', lastName: 'Bell', role: UserRole.RECRUITER, tenantId: A },
+    }),
+    prisma.user.upsert({
+      where: { tenantId_email: { tenantId: A, email: 'candidate@acme.dev' } }, update: {},
+      create: { email: 'candidate@acme.dev', password, firstName: 'Nina', lastName: 'Patel', role: UserRole.CANDIDATE, tenantId: A },
+    }),
+  ]);
+
+  // Acme Corp candidate profile
+  await prisma.candidate.upsert({
+    where: { tenantId_email: { tenantId: A, email: 'candidate@acme.dev' } },
+    update: {},
+    create: { email: 'candidate@acme.dev', firstName: 'Nina', lastName: 'Patel', skills: ['Python', 'Data Analysis'], source: CandidateSource.DIRECT, tenantId: A },
+  });
+
   console.log('✅ Seed complete!');
   console.log('\n📋 Demo Credentials (password: Password123!)');
+  console.log('  [Tenant: tenant-default — ReCroot Demo]');
   console.log('  recruiter@rms.dev     → Recruiter');
   console.log('  manager@rms.dev       → Hiring Manager');
   console.log('  interviewer@rms.dev   → Interviewer');
   console.log('  hr@rms.dev            → HR Admin');
   console.log('  executive@rms.dev     → Executive');
   console.log('  candidate@rms.dev     → Candidate');
+  console.log('\n  [Tenant: acme-corp — Acme Corp]');
+  console.log('  recruiter@acme.dev    → Recruiter');
+  console.log('  candidate@acme.dev    → Candidate');
 }
 
 main()

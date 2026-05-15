@@ -1,7 +1,101 @@
 import { initBoss, stopBoss, subscribeToEvent } from '../events/event.bus';
 import { runDelayReminderScan } from '../jobs/delay-reminder.job';
+import { prisma } from '../app';
+import { publishEvent } from '../events/event.bus';
 
 let agentModulesLoaded = false;
+
+async function recoverStuckInterviewTasks(): Promise<void> {
+  const tasks = await prisma.agentTask.findMany({
+    where: { agentType: 'INTERVIEW', status: 'RUNNING' },
+    include: { steps: { orderBy: { order: 'asc' } } },
+  });
+  if (tasks.length === 0) return;
+
+  console.log(`[Recovery] Found ${tasks.length} stuck INTERVIEW task(s) — scanning…`);
+
+  for (const task of tasks) {
+    if (!task.applicationId || !task.orchestrationRunId) continue;
+
+    const awaitStep = task.steps.find(
+      (s) => s.type.startsWith('AWAIT_INTERVIEW_COMPLETION') && s.status === 'RUNNING',
+    );
+    if (!awaitStep) continue;
+
+    const stepOut = (awaitStep.output ?? {}) as { interviewId?: string };
+    const interviewId = stepOut.interviewId;
+    if (!interviewId) continue;
+
+    const interview = await prisma.interview.findUnique({
+      where: { id: interviewId },
+      include: { feedbacks: true },
+    });
+    if (!interview) continue;
+
+    const hasFeedback = (interview.feedbacks?.length ?? 0) > 0;
+    const isResolvable =
+      (interview.status === 'COMPLETED' && hasFeedback) ||
+      interview.status === 'DECLINED' ||
+      interview.status === 'RESCHEDULE_REQUESTED';
+
+    if (!isResolvable) continue;
+
+    // Mark all unfinished steps completed
+    for (const step of task.steps) {
+      if (step.status === 'PENDING' || step.status === 'RUNNING') {
+        await prisma.agentStep.update({
+          where: { id: step.id },
+          data: {
+            status: 'COMPLETED',
+            output: step.id === awaitStep.id ? { recovered: true, hasFeedback } : { skipped: true },
+          },
+        });
+      }
+    }
+    await prisma.agentTask.update({ where: { id: task.id }, data: { status: 'COMPLETED' } });
+
+    const application = await prisma.application.findUnique({
+      where: { id: task.applicationId },
+      select: { candidateId: true },
+    });
+    if (!application) continue;
+
+    const avgScore = hasFeedback
+      ? interview.feedbacks.reduce((s, f) => s + f.overallScore, 0) / interview.feedbacks.length
+      : 0;
+    const recs = interview.feedbacks.map((f) => f.recommendation);
+    const advance = hasFeedback && (recs.includes('STRONG_YES') || recs.includes('YES') || avgScore >= 3.5);
+
+    if (advance) {
+      await prisma.application.update({
+        where: { id: task.applicationId },
+        data: { stage: 'OFFER', status: 'OFFERED' },
+      });
+      await publishEvent('CANDIDATE_ADVANCED_TO_OFFER', {
+        orchestrationRunId: task.orchestrationRunId,
+        applicationId: task.applicationId,
+        candidateId: application.candidateId,
+        debriefOutput: { recommendation: 'ADVANCE', summary: 'Recovered on startup — feedback positive' },
+      });
+      console.log(`[Recovery] Task ${task.id} → ADVANCED to offer`);
+    } else {
+      const reason = interview.status === 'DECLINED'
+        ? 'Interviewer declined, no replacement available'
+        : 'Interview not completed before server restart';
+      await prisma.application.update({
+        where: { id: task.applicationId },
+        data: { stage: 'FINAL_ROUND', status: 'REJECTED', rejectionReason: reason },
+      });
+      await publishEvent('CANDIDATE_REJECTED', {
+        orchestrationRunId: task.orchestrationRunId,
+        applicationId: task.applicationId,
+        candidateId: application.candidateId,
+        reason,
+      });
+      console.log(`[Recovery] Task ${task.id} → REJECTED (${reason})`);
+    }
+  }
+}
 
 async function loadAndWireAgents(): Promise<void> {
   if (agentModulesLoaded) return;
@@ -37,6 +131,7 @@ async function loadAndWireAgents(): Promise<void> {
   subscribeToEvent('ORCHESTRATION_FAILED',           (p) => orchestrator.handleEvent('ORCHESTRATION_FAILED', p));
   subscribeToEvent('COMPLIANCE_FLAG_RAISED',         (p) => orchestrator.handleEvent('COMPLIANCE_FLAG_RAISED', p));
   subscribeToEvent('COMPLIANCE_FLAG_RESOLVED',       (p) => orchestrator.handleEvent('COMPLIANCE_FLAG_RESOLVED', p));
+  subscribeToEvent('MORE_CANDIDATES_REQUESTED',      (p) => orchestrator.handleEvent('MORE_CANDIDATES_REQUESTED', p));
 
   // ── Side-channel events not routed through the orchestrator ───────────────
   subscribeToEvent('INTERVIEW_FEEDBACK_RECEIVED', (p) => new InterviewAgent().handleFeedback(p));
@@ -54,6 +149,12 @@ export async function startWorker(): Promise<void> {
 
   await loadAndWireAgents();
   console.log('✅ Agent event subscriptions registered');
+
+  // Recover any interview tasks whose polling loops died on the previous server instance
+  await recoverStuckInterviewTasks().catch((e) => console.error('[Recovery] Startup scan failed:', e));
+
+  // Re-run recovery every 2 minutes so tasks stuck mid-run are also resolved autonomously
+  setInterval(() => recoverStuckInterviewTasks().catch((e) => console.error('[Recovery] Periodic scan failed:', e)), 2 * 60 * 1000);
 
   const { ComplianceAgent } = await import('../agents/compliance.agent');
   const complianceAgent = new ComplianceAgent();

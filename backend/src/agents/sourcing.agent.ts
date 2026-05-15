@@ -11,12 +11,16 @@ export class SourcingAgent extends BaseAgent {
   async run(payload: RequisitionPublishedPayload & { _agentEventId?: string }): Promise<void> {
     const { orchestrationRunId, jobId, jd } = payload;
 
-    const run = await prisma.orchestrationRun.findUnique({ where: { id: orchestrationRunId } });
+    const run = await prisma.orchestrationRun.findUnique({
+      where: { id: orchestrationRunId },
+      include: { createdBy: { select: { tenantId: true } } },
+    });
     if (!run) return;
 
     const task = await prisma.agentTask.create({
       data: {
         createdById: run.createdById,
+        tenantId: run.createdBy.tenantId,
         intent: `Source candidates for: ${jd.title}`,
         status: 'RUNNING',
         taskType: 'SOURCING',
@@ -49,10 +53,23 @@ export class SourcingAgent extends BaseAgent {
         jobTitle: jd.title,
         requiredSkills: requirements,
         maxResults: 30,
+        tenantId: run.createdBy.tenantId,
       });
       console.log(`[SourcingAgent] ${externalSource.name}: fetched=${fetchResult.fetched} upserted=${fetchResult.upserted} skipped=${fetchResult.skipped}`);
 
+      // Exclude candidates who already have any application for this job so that
+      // re-runs (triggered by "Request more profiles") never recycle rejected profiles.
+      const existingApps = await prisma.application.findMany({
+        where: { jobId },
+        select: { candidateId: true },
+      });
+      const alreadyAppliedIds = existingApps.map((a) => a.candidateId);
+
       const candidates = await prisma.candidate.findMany({
+        where: {
+          tenantId: run.createdBy.tenantId,
+          ...(alreadyAppliedIds.length > 0 ? { id: { notIn: alreadyAppliedIds } } : {}),
+        },
         take: 100,
         select: {
           id: true, firstName: true, lastName: true, email: true,
@@ -161,7 +178,7 @@ Respond ONLY with valid JSON:
           const [firstName, ...rest] = entry.name.trim().split(' ');
           const lastName = rest.join(' ');
           const byName = await prisma.candidate.findFirst({
-            where: { firstName, lastName },
+            where: { firstName, lastName, tenantId: run.createdBy.tenantId },
             select: { id: true },
           });
           if (byName) candidateId = byName.id;
@@ -174,19 +191,24 @@ Respond ONLY with valid JSON:
           where: { candidateId, jobId },
         });
         if (existing) {
-          applicationIds.push(existing.id);
-        } else {
-          const app = await prisma.application.create({
-            data: {
-              candidateId,
-              jobId,
-              status: 'APPLIED',
-              stage: 'APPLIED',
-              aiScore: entry.compositeScore,
-            },
-          });
-          applicationIds.push(app.id);
+          // This candidate already went through this job's pipeline — skip them.
+          // This guards against any edge case where the notIn filter above didn't
+          // fully exclude them (e.g. candidate created between the two queries).
+          console.log(`[SourcingAgent] Skipping candidateId=${candidateId} — already has application ${existing.id} (status: ${existing.status})`);
+          continue;
         }
+
+        const app = await prisma.application.create({
+          data: {
+            candidateId,
+            jobId,
+            tenantId: run.createdBy.tenantId,
+            status: 'APPLIED',
+            stage: 'APPLIED',
+            aiScore: entry.compositeScore,
+          },
+        });
+        applicationIds.push(app.id);
       }
 
       await prisma.agentTask.update({ where: { id: task.id }, data: { status: 'COMPLETED' } });

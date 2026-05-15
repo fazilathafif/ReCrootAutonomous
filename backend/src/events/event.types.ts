@@ -144,6 +144,12 @@ export interface OfferRevisionRequestedPayload {
   notes: string;
 }
 
+export interface MoreCandidatesRequestedPayload {
+  orchestrationRunId: string;
+  reason?: string;
+  requestedById?: string;
+}
+
 export interface OfferExpiredPayload {
   orchestrationRunId: string;
   applicationId: string;
@@ -212,6 +218,7 @@ export type DomainEventPayloadMap = {
   OFFER_DECLINED: OfferDeclinedPayload;
   OFFER_REVISION_REQUESTED: OfferRevisionRequestedPayload;
   OFFER_EXPIRED: OfferExpiredPayload;
+  MORE_CANDIDATES_REQUESTED: MoreCandidatesRequestedPayload;
   NEGOTIATION_STRATEGY_READY: NegotiationStrategyReadyPayload;
   ACCOUNT_PROVISIONED: AccountProvisionedPayload;
   ONBOARDING_COMPLETE: OnboardingCompletePayload;

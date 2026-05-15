@@ -13,6 +13,10 @@ import {
   overrideRun,
   listGates,
   advanceApplicationStage,
+  sourceMore,
+  recoverInterviews,
+  regenerateOfferLetter,
+  updateOfferLetter,
 } from '../controllers/orchestration.controller';
 
 const router = Router();
@@ -31,5 +35,9 @@ router.post('/runs/:runId/override',              authenticate, authorize(...adm
 router.get('/runs/:runId/gates',                  authenticate, authorize(...all),    asyncHandler(listGates));
 router.post('/runs/:runId/applications/:applicationId/advance-stage',
                                                   authenticate, authorize(...admins), asyncHandler(advanceApplicationStage));
+router.post('/runs/:runId/source-more',           authenticate, authorize(...admins), asyncHandler(sourceMore));
+router.post('/runs/:runId/recover-interviews',    authenticate, authorize(...admins), asyncHandler(recoverInterviews));
+router.post('/runs/:runId/gates/:gateId/regenerate-letter', authenticate, authorize(...admins), asyncHandler(regenerateOfferLetter));
+router.patch('/runs/:runId/gates/:gateId/offer-letter',     authenticate, authorize(...admins), asyncHandler(updateOfferLetter));
 
 export default router;

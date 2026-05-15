@@ -15,12 +15,16 @@ export class ComplianceAgent extends BaseAgent {
   async run(payload: ComplianceCheckRequestedPayload & { _agentEventId?: string }): Promise<void> {
     const { orchestrationRunId, requestingTaskId, contentType, content, entityId } = payload;
 
-    const run = await prisma.orchestrationRun.findUnique({ where: { id: orchestrationRunId } });
+    const run = await prisma.orchestrationRun.findUnique({
+      where: { id: orchestrationRunId },
+      include: { createdBy: { select: { tenantId: true } } },
+    });
     if (!run) return;
 
     const task = await prisma.agentTask.create({
       data: {
         createdById: run.createdById,
+        tenantId: run.createdBy.tenantId,
         intent: `Compliance check for ${contentType} entity ${entityId}`,
         status: 'RUNNING',
         taskType: 'COMPLIANCE',
