@@ -1,0 +1,33 @@
+# Environment
+node_modules/
+.env
+.env.local
+.DS_Store
+*.log
+
+# Build outputs
+dist/
+.next/
+out/
+build/
+*.tsbuildinfo
+
+# Docker
+.dockerignore
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Coverage
+coverage/
+.nyc_output/
+
+# Prisma
+prisma/migrations/dev.db
+
+# Uploaded files (resume storage — not for VCS)
+uploads/
+

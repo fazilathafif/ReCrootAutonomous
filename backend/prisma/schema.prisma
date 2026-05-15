@@ -1,0 +1,859 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ────────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  CANDIDATE
+  RECRUITER
+  HIRING_MANAGER
+  INTERVIEWER
+  HR_ADMIN
+  EXECUTIVE
+}
+
+enum RequisitionStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  ACTIVE
+  ON_HOLD
+  CLOSED
+  CANCELLED
+}
+
+enum JobType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERNSHIP
+  TEMPORARY
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum JobStatus {
+  DRAFT
+  PUBLISHED
+  PAUSED
+  CLOSED
+}
+
+enum CandidateSource {
+  DIRECT
+  LINKEDIN
+  REFERRAL
+  JOB_BOARD
+  SOURCED
+  AGENCY
+}
+
+enum ApplicationStatus {
+  APPLIED
+  SCREENING
+  SHORTLISTED
+  INTERVIEWING
+  OFFERED
+  HIRED
+  REJECTED
+  WITHDRAWN
+}
+
+enum PipelineStage {
+  APPLIED
+  PHONE_SCREEN
+  TECHNICAL_SCREEN
+  FIRST_ROUND
+  SECOND_ROUND
+  FINAL_ROUND
+  OFFER
+  HIRED
+}
+
+enum InterviewType {
+  PHONE_SCREEN
+  VIDEO
+  TECHNICAL
+  BEHAVIORAL
+  PANEL
+  ONSITE
+}
+
+enum InterviewStatus {
+  SCHEDULED
+  RESCHEDULE_REQUESTED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+  DECLINED
+}
+
+enum Recommendation {
+  STRONG_YES
+  YES
+  NEUTRAL
+  NO
+  STRONG_NO
+}
+
+enum OfferStatus {
+  DRAFT
+  PENDING_APPROVAL
+  SENT
+  ACCEPTED
+  DECLINED
+  RESCINDED
+  EXPIRED
+  REVISION_REQUESTED
+}
+
+enum AgentTaskStatus {
+  RUNNING
+  AWAITING_APPROVAL
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum AgentStepStatus {
+  PENDING
+  RUNNING
+  APPROVED
+  REJECTED
+  COMPLETED
+  FAILED
+}
+
+enum AuditAction {
+  AI_SCORE_GENERATED
+  AUTHENTICITY_CHECKED
+  SUCCESS_PREDICTED
+  STAGE_CHANGED
+  STATUS_CHANGED
+  OFFER_SENT
+  OFFER_ACCEPTED
+  APPLICATION_WITHDRAWN
+  USER_CREATED
+  INTERVIEW_SCHEDULED
+  AGENT_TASK_CREATED
+  AGENT_STEP_APPROVED
+  AGENT_STEP_REJECTED
+  SKILLS_ANALYSED
+  MARKET_INTEL_GENERATED
+  LIFECYCLE_TASK_CREATED
+  LIFECYCLE_STEP_APPROVED
+  LIFECYCLE_STEP_REJECTED
+  // ── Autonomous Orchestration ──────────────────────────────────────────────
+  ORCHESTRATION_STARTED
+  ORCHESTRATION_COMPLETED
+  ORCHESTRATION_FAILED
+  ORCHESTRATION_PAUSED
+  HUMAN_GATE_OPENED
+  HUMAN_GATE_APPROVED
+  HUMAN_GATE_REJECTED
+  HUMAN_GATE_TIMEOUT_ESCALATED
+  DOMAIN_EVENT_PUBLISHED
+  HR_APPLICATION_STAGE_OVERRIDE
+  HR_INTERVIEW_SCHEDULE_OVERRIDE
+}
+
+// ─── Autonomous Orchestration Enums ──────────────────────────────────────────
+
+enum AgentType {
+  ORCHESTRATOR
+  REQUISITION
+  SOURCING
+  SCREENING
+  INTERVIEW
+  OFFER
+  ONBOARDING
+  COMPLIANCE
+}
+
+enum DomainEventType {
+  ORCHESTRATION_STARTED
+  REQUISITION_PUBLISHED
+  APPLICATIONS_CREATED
+  ASSESSMENT_ASSIGNED
+  SHORTLIST_READY
+  HIRING_DECISION_APPROVED
+  HIRING_DECISION_REJECTED
+  INTERVIEW_FEEDBACK_RECEIVED
+  INTERVIEWER_DECLINED
+  CANDIDATE_ADVANCED_TO_OFFER
+  CANDIDATE_REJECTED
+  COMPLIANCE_CHECK_REQUESTED
+  COMPLIANCE_CHECK_COMPLETED
+  COMPLIANCE_FLAG_RAISED
+  COMPLIANCE_FLAG_RESOLVED
+  OFFER_SENT
+  OFFER_ACCEPTED
+  OFFER_DECLINED
+  OFFER_REVISION_REQUESTED
+  OFFER_EXPIRED
+  NEGOTIATION_STRATEGY_READY
+  ACCOUNT_PROVISIONED
+  ONBOARDING_COMPLETE
+  ORCHESTRATION_COMPLETED
+  ORCHESTRATION_FAILED
+  ORCHESTRATION_PAUSED
+}
+
+enum HumanGateType {
+  HIRING_DECISION
+  OFFER_SIGNOFF
+  COMPLIANCE_FLAG
+}
+
+enum HumanGateStatus {
+  OPEN
+  APPROVED
+  REJECTED
+  TIMEOUT_ESCALATED
+}
+
+enum OrchestrationRunStatus {
+  INITIALISING
+  REQUISITION_PHASE
+  SOURCING_PHASE
+  SCREENING_PHASE
+  INTERVIEW_PHASE
+  HUMAN_GATE_HIRING_DECISION
+  OFFER_PHASE
+  HUMAN_GATE_OFFER_SIGNOFF
+  ONBOARDING_PHASE
+  COMPLETED
+  PAUSED
+  FAILED
+}
+
+// ─── Models ───────────────────────────────────────────────────────────────────
+
+model Department {
+  id           String        @id @default(cuid())
+  name         String
+  headId       String?
+  users        User[]
+  requisitions Requisition[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  password     String
+  firstName    String
+  lastName     String
+  role         UserRole
+  avatarUrl    String?
+  departmentId String?
+  skills       String[]
+  currentRole  String?
+  yearsAtCompany Float?
+  openToMove   Boolean   @default(false)
+
+  department           Department?         @relation(fields: [departmentId], references: [id])
+  requisitionsCreated  Requisition[]       @relation("CreatedBy")
+  requisitionsApproved Requisition[]       @relation("ApprovedBy")
+  interviewsAsInterviewer Interview[]      @relation("Interviewer")
+  feedbacks            InterviewFeedback[]
+  offersCreated        Offer[]
+  candidateNotes       CandidateNote[]
+  assessmentsCreated   AssessmentTemplate[] @relation("AssessmentsCreated")
+  coachingSessions     CoachingSession[]
+  agentTasksCreated    AgentTask[]          @relation("AgentTasksCreated")
+  engagementsPerformed CandidateEngagement[]
+  orchestrationRunsCreated OrchestrationRun[]
+  humanGatesActioned   HumanGate[]
+  offerTemplatesUploaded OfferLetterTemplate[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Requisition {
+  id           String            @id @default(cuid())
+  title        String
+  departmentId String
+  createdById  String
+  approvedById String?
+  status       RequisitionStatus @default(DRAFT)
+  type         JobType           @default(FULL_TIME)
+  location     String?
+  remote       Boolean           @default(false)
+  minSalary    Float?
+  maxSalary    Float?
+  description  String
+  requirements String
+  benefits     String?
+  openings     Int               @default(1)
+  deadline     DateTime?
+  priority     Priority          @default(MEDIUM)
+
+  department Department @relation(fields: [departmentId], references: [id])
+  createdBy  User       @relation("CreatedBy", fields: [createdById], references: [id])
+  approvedBy User?      @relation("ApprovedBy", fields: [approvedById], references: [id])
+  jobs       Job[]
+  orchestrationRuns OrchestrationRun[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Job {
+  id            String    @id @default(cuid())
+  requisitionId String?
+  title         String
+  slug          String    @unique
+  status        JobStatus @default(DRAFT)
+  postedAt      DateTime?
+  closedAt      DateTime?
+  externalUrls  Json?
+
+  requisition  Requisition?       @relation(fields: [requisitionId], references: [id])
+  applications Application[]
+  assessment   AssessmentTemplate?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Candidate {
+  id             String          @id @default(cuid())
+  email          String          @unique
+  firstName      String
+  lastName       String
+  phone          String?
+  linkedinUrl    String?
+  portfolioUrl   String?
+  resumeUrl      String?
+  location       String?
+  skills         String[]
+  yearsOfExp     Float?
+  currentTitle   String?
+  currentCompany String?
+  expectedSalary Float?
+  aiScore        Float?
+  source         CandidateSource @default(DIRECT)
+
+  talentPools  TalentPoolMember[]
+  applications Application[]
+  notes        CandidateNote[]
+  engagements  CandidateEngagement[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Application {
+  id          String            @id @default(cuid())
+  candidateId String
+  jobId       String
+  status      ApplicationStatus @default(APPLIED)
+  stage       PipelineStage     @default(APPLIED)
+  aiScore          Float?
+  resumeUrl        String?
+  coverLetter      String?
+  withdrawalReason String?
+  rejectionReason  String?
+  hrNote           String?
+  hrOverruledAt    DateTime?
+  authenticityScore     Float?
+  authenticityFlags     Json?
+  authenticityCheckedAt DateTime?
+  successScore          Float?
+  successFactors        Json?
+  successCheckedAt      DateTime?
+
+  candidate    Candidate    @relation(fields: [candidateId], references: [id])
+  job          Job          @relation(fields: [jobId], references: [id])
+  interviews   Interview[]
+  offer        Offer?
+  assessment   CandidateAssessment?
+  report       CandidateReport?
+  onboarding   OnboardingChecklist?
+  engagements  CandidateEngagement[]
+  lifecycleTasks AgentTask[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([candidateId, jobId])
+}
+
+model Interview {
+  id            String          @id @default(cuid())
+  applicationId String
+  type          InterviewType
+  scheduledAt   DateTime
+  duration      Int
+  location      String?
+  meetingUrl    String?
+  status        InterviewStatus @default(SCHEDULED)
+
+  rescheduleReason      String?
+  rescheduleRequestedAt DateTime?
+  candidateAiFeedback   String?
+  stageIndex            Int?
+  stageName             String?
+  declineReason         String?
+  briefingData          Json?
+
+  application Application         @relation(fields: [applicationId], references: [id])
+  interviewers User[]              @relation("Interviewer")
+  feedbacks    InterviewFeedback[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model InterviewFeedback {
+  id             String         @id @default(cuid())
+  interviewId    String
+  interviewerId  String
+  recommendation Recommendation
+  overallScore   Float
+  skillScores    Json
+  strengths      String?
+  concerns       String?
+  notes          String?
+
+  interview   Interview @relation(fields: [interviewId], references: [id])
+  interviewer User      @relation(fields: [interviewerId], references: [id])
+
+  submittedAt DateTime @default(now())
+}
+
+model Offer {
+  id            String      @id @default(cuid())
+  applicationId String      @unique
+  createdById   String
+  baseSalary    Float
+  bonus         Float?
+  equity        Float?
+  startDate     DateTime?
+  expiresAt     DateTime?
+  status        OfferStatus @default(DRAFT)
+  signedUrl     String?
+  notes         String?
+  negotiationNotes   String?
+  candidateSignature String?
+  signedAt      DateTime?
+
+  application Application @relation(fields: [applicationId], references: [id])
+  createdBy   User        @relation(fields: [createdById], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model TalentPool {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  members     TalentPoolMember[]
+  createdAt   DateTime @default(now())
+}
+
+model TalentPoolMember {
+  id          String     @id @default(cuid())
+  poolId      String
+  candidateId String
+  addedAt     DateTime   @default(now())
+
+  pool      TalentPool @relation(fields: [poolId], references: [id])
+  candidate Candidate  @relation(fields: [candidateId], references: [id])
+
+  @@unique([poolId, candidateId])
+}
+
+model CandidateNote {
+  id          String    @id @default(cuid())
+  candidateId String
+  authorId    String
+  content     String
+  createdAt   DateTime  @default(now())
+
+  candidate Candidate @relation(fields: [candidateId], references: [id])
+  author    User      @relation(fields: [authorId], references: [id])
+}
+
+// ─── Assessment Models ────────────────────────────────────────────────────────
+
+enum AssessmentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum CandidateAssessmentStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  EXPIRED
+}
+
+enum QuestionType {
+  MCQ
+  TRUE_FALSE
+  CODING
+}
+
+model AssessmentTemplate {
+  id           String           @id @default(cuid())
+  title        String
+  description  String?
+  jobId        String?          @unique
+  duration     Int
+  passingScore Float            @default(70)
+  status       AssessmentStatus @default(DRAFT)
+  createdById  String
+
+  job         Job?                 @relation(fields: [jobId], references: [id])
+  createdBy   User                 @relation("AssessmentsCreated", fields: [createdById], references: [id])
+  questions   AssessmentQuestion[]
+  assignments CandidateAssessment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model AssessmentQuestion {
+  id           String       @id @default(cuid())
+  templateId   String
+  question     String
+  type         QuestionType @default(MCQ)
+  options      Json
+  correctIndex Int?
+  explanation  String?
+  points       Float        @default(1)
+  order        Int
+  codeStarter  String?
+
+  template AssessmentTemplate              @relation(fields: [templateId], references: [id])
+  answers  CandidateAssessmentAnswer[]
+}
+
+model CandidateAssessment {
+  id            String                    @id @default(cuid())
+  templateId    String
+  applicationId String                    @unique
+  status        CandidateAssessmentStatus @default(PENDING)
+  score         Float?
+  passed        Boolean?
+  startedAt     DateTime?
+  completedAt   DateTime?
+  expiresAt     DateTime?
+
+  template    AssessmentTemplate          @relation(fields: [templateId], references: [id])
+  application Application                 @relation(fields: [applicationId], references: [id])
+  answers     CandidateAssessmentAnswer[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model CandidateAssessmentAnswer {
+  id                    String  @id @default(cuid())
+  candidateAssessmentId String
+  questionId            String
+  selectedIndex         Int?
+  codeAnswer            String?
+
+  candidateAssessment CandidateAssessment @relation(fields: [candidateAssessmentId], references: [id], onDelete: Cascade)
+  question            AssessmentQuestion  @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([candidateAssessmentId, questionId])
+}
+
+model SalaryInsight {
+  id          String   @id @default(cuid())
+  title       String
+  location    String
+  minSalary   Float
+  maxSalary   Float
+  median      Float
+  currency    String   @default("USD")
+  summary     String
+  refreshedAt DateTime @default(now())
+
+  @@unique([title, location])
+}
+
+model CoachingSession {
+  id        String            @id @default(cuid())
+  userId    String
+  user      User              @relation(fields: [userId], references: [id])
+  messages  CoachingMessage[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model CoachingMessage {
+  id        String          @id @default(cuid())
+  sessionId String
+  role      String
+  content   String
+  session   CoachingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+model CandidateReport {
+  id            String   @id @default(cuid())
+  applicationId String   @unique
+  gapAnalysis   String
+  internalFits  Json
+  externalLeads Json
+  motivation    String
+  generatedAt   DateTime @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id])
+}
+
+// ─── Agentic AI Recruiter ────────────────────────────────────────────────────
+
+model AgentTask {
+  id            String          @id @default(cuid())
+  createdById   String
+  intent        String
+  status        AgentTaskStatus @default(RUNNING)
+  taskType      String          @default("HIRE")
+  applicationId String?
+  // ── Autonomous Orchestration fields ────────────────────────────────────────
+  agentType          AgentType?
+  orchestrationRunId String?
+  triggeredByEventId String?
+  parentTaskId       String?
+  pgBossJobId        String?
+  retryCount         Int         @default(0)
+  lastErrorMessage   String?
+
+  steps         AgentStep[]
+  createdBy     User            @relation("AgentTasksCreated", fields: [createdById], references: [id])
+  application   Application?    @relation(fields: [applicationId], references: [id])
+  orchestrationRun OrchestrationRun? @relation(fields: [orchestrationRunId], references: [id])
+  parentTask    AgentTask?      @relation("SubTasks", fields: [parentTaskId], references: [id])
+  subTasks      AgentTask[]     @relation("SubTasks")
+  eventsPublished AgentEvent[]  @relation("EventsPublished")
+  eventsConsumed  AgentEvent[]  @relation("EventsConsumed")
+  humanGates    HumanGate[]
+
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+}
+
+model AgentStep {
+  id         String          @id @default(cuid())
+  taskId     String
+  order      Int
+  type       String
+  status     AgentStepStatus @default(PENDING)
+  input      Json?
+  output     Json?
+  humanNote  String?
+  // ── Autonomous Orchestration fields ────────────────────────────────────────
+  startedAt   DateTime?
+  completedAt DateTime?
+  retryCount  Int             @default(0)
+
+  task       AgentTask       @relation(fields: [taskId], references: [id])
+  createdAt  DateTime        @default(now())
+}
+
+// ─── Skills Intelligence ─────────────────────────────────────────────────────
+
+model SkillsGraphCache {
+  id                 String   @id @default(cuid())
+  skillsKey          String   @unique
+  adjacentSkills     Json
+  transferableRoles  Json
+  clusters           Json
+  generatedAt        DateTime @default(now())
+}
+
+// ─── Compliance / Audit ──────────────────────────────────────────────────────
+
+model AuditLog {
+  id              String      @id @default(cuid())
+  action          AuditAction
+  entityType      String
+  entityId        String
+  performedById   String?
+  performedByRole String?
+  aiModel         String?
+  explanation     String?
+  inputSnapshot   Json?
+  outputSnapshot  Json?
+  timestamp       DateTime    @default(now())
+}
+
+// ─── Market Intelligence ──────────────────────────────────────────────────────
+
+model MarketInsight {
+  id                 String   @id @default(cuid())
+  role               String
+  location           String
+  talentAvailability String
+  competingCompanies Json
+  avgTimeToFill      Float?
+  remotePossibility  Float?
+  trendDirection     String
+  keyInsight         String
+  generatedAt        DateTime @default(now())
+
+  @@unique([role, location])
+}
+
+// ─── CRM + Onboarding ─────────────────────────────────────────────────────────
+
+model CandidateEngagement {
+  id            String      @id @default(cuid())
+  candidateId   String
+  applicationId String?
+  type          String
+  content       String?
+  performedById String
+  candidate     Candidate   @relation(fields: [candidateId], references: [id])
+  performedBy   User        @relation(fields: [performedById], references: [id])
+  application   Application? @relation(fields: [applicationId], references: [id])
+  createdAt     DateTime    @default(now())
+}
+
+model OnboardingChecklist {
+  id            String      @id @default(cuid())
+  applicationId String      @unique
+  items         Json
+  application   Application @relation(fields: [applicationId], references: [id])
+  updatedAt     DateTime    @updatedAt
+}
+
+// ─── Vertical AI Personas ─────────────────────────────────────────────────────
+
+model AgentPersona {
+  id           String  @id @default(cuid())
+  name         String  @unique
+  systemPrompt String
+  domain       String
+  isDefault    Boolean @default(false)
+  createdById  String
+  createdAt    DateTime @default(now())
+}
+
+// ─── Agent Templates ──────────────────────────────────────────────────────────
+
+model AgentTemplate {
+  id             String  @id @default(cuid())
+  name           String
+  description    String
+  intentTemplate String
+  personaId      String?
+  stepConfig     Json
+  isPublic       Boolean @default(false)
+  usageCount     Int     @default(0)
+  createdById    String
+  createdAt      DateTime @default(now())
+}
+
+// ─── Usage / Pricing ──────────────────────────────────────────────────────────
+
+model UsageEvent {
+  id        String   @id @default(cuid())
+  type      String
+  entityId  String
+  metadata  Json?
+  timestamp DateTime @default(now())
+}
+
+// ─── Autonomous Orchestration ─────────────────────────────────────────────────
+
+model OrchestrationRun {
+  id            String                 @id @default(cuid())
+  requisitionId String?
+  jobId         String?
+  intent        String
+  status        OrchestrationRunStatus @default(INITIALISING)
+  currentPhase  String?
+  createdById   String
+  pausedReason  String?
+  completedAt   DateTime?
+  failedAt      DateTime?
+  metadata      Json?
+
+  requisition Requisition?      @relation(fields: [requisitionId], references: [id])
+  createdBy   User              @relation(fields: [createdById], references: [id])
+  agentTasks  AgentTask[]
+  events      AgentEvent[]
+  humanGates  HumanGate[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model AgentEvent {
+  id                 String          @id @default(cuid())
+  orchestrationRunId String
+  eventType          DomainEventType
+  payload            Json
+  publishedByTaskId  String?
+  consumedByTaskId   String?
+  consumedAt         DateTime?
+  pgBossJobId        String?
+
+  orchestrationRun OrchestrationRun @relation(fields: [orchestrationRunId], references: [id])
+  publishedByTask  AgentTask?       @relation("EventsPublished", fields: [publishedByTaskId], references: [id])
+  consumedByTask   AgentTask?       @relation("EventsConsumed", fields: [consumedByTaskId], references: [id])
+
+  createdAt DateTime @default(now())
+}
+
+model HumanGate {
+  id                 String          @id @default(cuid())
+  orchestrationRunId String
+  agentTaskId        String?
+  gateType           HumanGateType
+  status             HumanGateStatus @default(OPEN)
+  openedAt           DateTime        @default(now())
+  timeoutAt          DateTime
+  actionedById       String?
+  actionedAt         DateTime?
+  actionNote         String?
+  prePopulatedData   Json
+  humanModifications Json?
+
+  orchestrationRun OrchestrationRun @relation(fields: [orchestrationRunId], references: [id])
+  agentTask        AgentTask?       @relation(fields: [agentTaskId], references: [id])
+  actionedBy       User?            @relation(fields: [actionedById], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model OfferLetterTemplate {
+  id           String   @id @default(cuid())
+  fileName     String
+  storedPath   String
+  isActive     Boolean  @default(true)
+  uploadedById String
+  uploadedBy   User     @relation(fields: [uploadedById], references: [id])
+  createdAt    DateTime @default(now())
+}
+
+model SystemSettings {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
